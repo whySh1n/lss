@@ -102,14 +102,14 @@ def test_diagnostic_buffer_is_bounded():
     assert len(session.error_message()) <= 65536
 
 
-def test_start_failure_does_not_unload_global_module():
+def test_start_failure_never_runs_modprobe():
     controller = CaptureController()
     with mock.patch("linuxshare_gui.capture.is_module_loaded", return_value=True), \
          mock.patch("linuxshare_gui.capture.pick_device", return_value=None), \
-         mock.patch("linuxshare_gui.capture.unload_module") as unload:
+         mock.patch("subprocess.run") as run:
         controller.start()
     assert controller.state == controller.STATE_ERROR
-    unload.assert_not_called()
+    run.assert_not_called()
 
 
 def test_start_then_shutdown_race_is_serialized():

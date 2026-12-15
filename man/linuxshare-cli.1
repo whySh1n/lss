@@ -41,6 +41,13 @@ device).
 .BI \-\-fps " N"
 Capture framerate in frames per second (default: 30).
 .TP
+.BI \-\-window " ID"
+Share a single X11 window by its ID instead of a monitor. X11 only.
+.TP
+.BI \-\-max-height " PIXELS"
+Downscale sources taller than this, keeping the aspect ratio. 0 keeps the
+native resolution (default: 1080).
+.TP
 .B \-\-list-displays
 List available displays/outputs and exit.
 .TP

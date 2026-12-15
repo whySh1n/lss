@@ -74,9 +74,13 @@ async def local_demo(parent_lifeline=False):
     if parent_lifeline:
 
         def watch():
-            while os.read(0, 1):
-                pass
-            loop.call_soon_threadsafe(stopped.set)
+            try:
+                while os.read(0, 1):
+                    pass
+            except OSError:
+                pass  # A broken lifeline means the parent is gone: stop too.
+            finally:
+                loop.call_soon_threadsafe(stopped.set)
 
         threading.Thread(target=watch, daemon=True).start()
     listener = socket.socket()

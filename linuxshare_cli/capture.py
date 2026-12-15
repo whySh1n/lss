@@ -21,6 +21,11 @@ class CaptureError(RuntimeError):
     """Raised when a capture cannot be started."""
 
 
+#: Default output height cap. Most conferencing apps negotiate 1080p or less
+#: from a webcam; feeding them 4K wastes CPU and memory bandwidth.
+DEFAULT_MAX_HEIGHT = 1080
+
+
 @dataclass
 class Display:
     """A shareable output (monitor) or the whole desktop."""
@@ -142,9 +147,10 @@ def build_x11_command(
     fps: int = 30,
     x11_display: str | None = None,
     window_id: str | None = None,
+    max_height: int = DEFAULT_MAX_HEIGHT,
 ) -> list[str]:
     """Build the ffmpeg command capturing an X11 screen into *device*."""
-    validate_options(device, fps)
+    validate_options(device, fps, max_height)
     x11_display = x11_display or os.environ.get("DISPLAY", ":0")
     if window_id is not None:
         if not window_id.isdecimal() or int(window_id) <= 0:
@@ -165,6 +171,10 @@ def build_x11_command(
     if video_size:
         cmd += ["-video_size", video_size]
     cmd += ["-i", grab]
+    # yuv420p needs even dimensions (odd-sized windows are common); also cap the
+    # height while keeping the aspect ratio. The comma is escaped for -vf.
+    height = f"min(ih\\,{max_height})" if max_height else "ih"
+    cmd += ["-vf", f"scale=-2:trunc({height}/2)*2"]
     cmd += [
         "-pix_fmt",
         "yuv420p",
@@ -175,19 +185,28 @@ def build_x11_command(
     return cmd
 
 
-def validate_options(device: str, fps: int) -> None:
+def validate_options(device: str, fps: int, max_height: int = 0) -> None:
     if not re.fullmatch(r"/dev/video[0-9]+", device):
         raise CaptureError("Choose a /dev/videoN loopback device")
     if type(fps) is not int or not 1 <= fps <= 60:
         raise CaptureError("Framerate must be between 1 and 60 FPS")
+    if type(max_height) is not int or not (
+        max_height == 0 or 144 <= max_height <= 4320
+    ):
+        raise CaptureError("Maximum height must be 0 (native) or 144-4320 pixels")
 
 
-def build_wayland_command(device: str, fps: int = 30) -> list[str]:
+def build_wayland_command(
+    device: str, fps: int = 30, max_height: int = DEFAULT_MAX_HEIGHT
+) -> list[str]:
     """Run the helper that owns portal consent and the authorized stream."""
-    validate_options(device, fps)
+    validate_options(device, fps, max_height)
     if not shutil.which("gst-launch-1.0"):
         raise CaptureError("gst-launch-1.0 not found; install GStreamer")
-    return [sys.executable, "-m", "linuxshare_cli.portal", device, str(fps)]
+    return [
+        sys.executable, "-m", "linuxshare_cli.portal", device, str(fps),
+        str(max_height),
+    ]
 
 
 def build_capture_command(
@@ -196,12 +215,17 @@ def build_capture_command(
     display: Display | None = None,
     fps: int = 30,
     window_id: str | None = None,
+    max_height: int = DEFAULT_MAX_HEIGHT,
 ) -> list[str]:
     """Build the appropriate capture command for the session type."""
     if session_type == "wayland":
-        return build_wayland_command(device, fps=fps)
+        if window_id is not None:
+            raise CaptureError("On Wayland, pick the window in the portal dialog")
+        return build_wayland_command(device, fps=fps, max_height=max_height)
     if session_type == "x11":
-        return build_x11_command(device, display, fps=fps, window_id=window_id)
+        return build_x11_command(
+            device, display, fps=fps, window_id=window_id, max_height=max_height
+        )
     raise CaptureError(
         f"Unsupported or undetected session type: {session_type!r}. "
         "Set XDG_SESSION_TYPE to 'x11' or 'wayland'."
@@ -218,12 +242,15 @@ class CaptureSession:
         display: Display | None = None,
         fps: int = 30,
         window_id: str | None = None,
+        max_height: int = DEFAULT_MAX_HEIGHT,
     ) -> None:
         self.session_type = session_type
         self.device = device
         self.display = display
         self.fps = fps
-        self.command = build_capture_command(session_type, device, display, fps, window_id)
+        self.command = build_capture_command(
+            session_type, device, display, fps, window_id, max_height
+        )
         self.process: subprocess.Popen | None = None
         self._readers: list[threading.Thread] = []
         self._errors = deque(maxlen=16)

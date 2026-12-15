@@ -198,3 +198,39 @@ async def test_restart_cleanup_invalidates_rooms(service):
     await end(app, app[ROOMS].items[data["room"]], "Service stopping")
     assert (await host.receive_json(timeout=2))["type"] == "ended"
     assert not app[ROOMS].items
+
+
+def _fake_request(app, remote, forwarded=None):
+    from types import SimpleNamespace
+
+    headers = {"X-Forwarded-For": forwarded} if forwarded else {}
+    return SimpleNamespace(app=app, remote=remote, headers=headers)
+
+
+async def test_rate_limit_key_uses_proxy_address_only_when_trusted():
+    from linuxshare_calls.server import client_address
+
+    config = Config("http://127.0.0.1:1", KEY, development=True, trust_proxy=True)
+    app = make_app(config)
+    # A client-supplied entry is ignored; the proxy-appended last one is used.
+    request = _fake_request(app, "127.0.0.1", "6.6.6.6, 203.0.113.9")
+    assert client_address(request) == "203.0.113.9"
+    # Forwarded headers from non-loopback peers are never trusted.
+    assert client_address(_fake_request(app, "198.51.100.1", "1.2.3.4")) == (
+        "198.51.100.1"
+    )
+    config.trust_proxy = False
+    assert client_address(request) == "127.0.0.1"
+
+
+async def test_limit_is_per_client_and_forgets_idle_buckets():
+    from linuxshare_calls.server import Limit
+
+    limit = Limit()
+    assert all(limit.allow("a", maximum=3) for _ in range(3))
+    assert not limit.allow("a", maximum=3)
+    assert limit.allow("b", maximum=3)  # One noisy client does not block others.
+    # Simulate an idle bucket.
+    limit.hits["a"] = type(limit.hits["a"])(t - 120 for t in limit.hits["a"])
+    limit.allow("c")
+    assert "a" not in limit.hits and "a" not in limit.windows

@@ -1,11 +1,14 @@
-"""Management of the v4l2loopback virtual camera kernel module."""
+"""Discovery of v4l2loopback virtual camera devices.
+
+Loading or unloading the kernel module is left to the administrator; this
+module only builds the suggested ``modprobe`` command line.
+"""
 
 from __future__ import annotations
 
 import glob
 import os
 import shutil
-import shlex
 import stat
 import re
 import fcntl
@@ -87,30 +90,6 @@ def list_loopback_devices() -> list[LoopbackDevice]:
     return devices
 
 
-def list_all_video_devices() -> list[str]:
-    """Return every /dev/video* node present."""
-    return sorted(glob.glob("/dev/video*"))
-
-
-def _have_sudo() -> bool:
-    """Return True if we can elevate privileges non-interactively or as root."""
-    if os.geteuid() == 0:
-        return True
-    if not shutil.which("sudo"):
-        return False
-    try:
-        # `sudo -n true` succeeds only if a passwordless sudo is available.
-        result = subprocess.run(
-            ["sudo", "-n", "true"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        return result.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-
 def modprobe_command(
     exclusive_caps: int = 1,
     label: str = DEFAULT_CARD_LABEL,
@@ -126,77 +105,6 @@ def modprobe_command(
     if video_nr is not None:
         args.append(f"video_nr={video_nr}")
     return args
-
-
-def load_module(
-    label: str = DEFAULT_CARD_LABEL,
-    video_nr: int | None = None,
-) -> tuple[bool, str]:
-    """Attempt to load the v4l2loopback module.
-
-    :returns: ``(success, message)``. When privileges are unavailable the
-        message contains the exact command the user should run manually.
-    """
-    if is_module_loaded():
-        return True, "v4l2loopback already loaded."
-
-    cmd = modprobe_command(label=label, video_nr=video_nr)
-    manual = shlex.join(cmd)
-
-    if os.geteuid() == 0:
-        full = cmd
-    elif _have_sudo():
-        full = ["sudo", "-n"] + cmd
-    else:
-        return (
-            False,
-            "Cannot load v4l2loopback automatically (no root / passwordless "
-            f"sudo). Run this manually:\n  sudo {manual}",
-        )
-
-    try:
-        result = subprocess.run(full, capture_output=True, text=True, check=False)
-    except (OSError, subprocess.SubprocessError) as exc:  # pragma: no cover
-        return False, f"Failed to run modprobe: {exc}"
-
-    if result.returncode == 0:
-        return True, "v4l2loopback loaded successfully."
-    return (
-        False,
-        f"modprobe failed (exit {result.returncode}): "
-        f"{result.stderr.strip() or 'unknown error'}",
-    )
-
-
-def unload_module() -> tuple[bool, str]:
-    """Attempt to unload the v4l2loopback module."""
-    if not is_module_loaded():
-        return True, "v4l2loopback not loaded."
-
-    cmd = ["modprobe", "-r", "v4l2loopback"]
-    if os.geteuid() == 0:
-        full = cmd
-    elif _have_sudo():
-        full = ["sudo", "-n"] + cmd
-    else:
-        return (
-            False,
-            "Cannot unload v4l2loopback automatically. Run:\n"
-            "  sudo modprobe -r v4l2loopback",
-        )
-
-    try:
-        result = subprocess.run(full, capture_output=True, text=True, check=False)
-    except (OSError, subprocess.SubprocessError) as exc:  # pragma: no cover
-        return False, f"Failed to run modprobe -r: {exc}"
-
-    if result.returncode == 0:
-        return True, "v4l2loopback unloaded."
-    return (
-        False,
-        f"Failed to unload (exit {result.returncode}): "
-        f"{result.stderr.strip() or 'unknown error'}",
-    )
 
 
 def pick_device(preferred: str | None = None) -> str | None:

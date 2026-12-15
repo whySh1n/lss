@@ -40,6 +40,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="capture framerate (default: 30)",
     )
     parser.add_argument(
+        "--window",
+        metavar="ID",
+        help="share one X11 window by ID instead of a monitor "
+        "(find it with: xdotool selectwindow)",
+    )
+    parser.add_argument(
+        "--max-height",
+        type=int,
+        default=cap.DEFAULT_MAX_HEIGHT,
+        metavar="PIXELS",
+        help="downscale taller sources to this height, keeping aspect ratio; "
+        f"0 keeps native resolution (default: {cap.DEFAULT_MAX_HEIGHT})",
+    )
+    parser.add_argument(
         "--list-displays",
         action="store_true",
         help="list available displays and exit",
@@ -89,6 +103,10 @@ def run(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not 1 <= args.fps <= 60:
         parser.error("--fps must be between 1 and 60")
+    if args.max_height and not 144 <= args.max_height <= 4320:
+        parser.error("--max-height must be 0 or between 144 and 4320")
+    if args.window and args.display:
+        parser.error("--window and --display are mutually exclusive")
 
     session_type = cap.detect_session_type()
     _log(args.verbose, f"Detected session type: {session_type}")
@@ -134,7 +152,11 @@ def run(argv: list[str] | None = None) -> int:
 
     # Pick display (X11); Wayland uses the portal.
     display = None
-    if session_type == "x11":
+    if args.window and session_type != "x11":
+        print("--window needs X11; on Wayland pick the window in the portal "
+              "dialog.", file=sys.stderr)
+        return 1
+    if session_type == "x11" and not args.window:
         displays = cap.list_displays_x11()
         display = cap.pick_display(displays, args.display)
         if args.display and display is None:
@@ -147,6 +169,8 @@ def run(argv: list[str] | None = None) -> int:
             device=device,
             display=display,
             fps=args.fps,
+            window_id=args.window,
+            max_height=args.max_height,
         )
     except cap.CaptureError as exc:
         print(f"Error: {exc}", file=sys.stderr)

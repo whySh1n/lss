@@ -4,3 +4,5 @@ LINUXSHARE_ORIGIN=https://calls.example.org
 LINUXSHARE_CREATE_KEY=REPLACE_WITH_A_RANDOM_SECRET
 LINUXSHARE_TURN_URLS=turns:turn.example.org:5349?transport=tcp,turn:turn.example.org:3478?transport=udp
 LINUXSHARE_TURN_SECRET=REPLACE_WITH_A_DIFFERENT_RANDOM_SECRET
+# Set to 1 (or pass --behind-proxy) when a loopback reverse proxy fronts the service.
+# LINUXSHARE_BEHIND_PROXY=1

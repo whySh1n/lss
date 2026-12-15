@@ -15,6 +15,8 @@ linuxshare-cli [OPTIONS]
 | `--display NAME` | X11 output to share (e.g. `HDMI-1`). Ignored on Wayland (portal chooses). | auto / primary |
 | `--device /dev/videoN` | v4l2loopback device to write to. | first loopback device |
 | `--fps N` | Capture framerate. | `30` |
+| `--window ID` | Share one X11 window by ID (find it with `xdotool selectwindow`). X11 only; on Wayland pick the window in the portal dialog. | off |
+| `--max-height PIXELS` | Downscale taller sources to this height, keeping the aspect ratio. `0` keeps native resolution. | `1080` |
 | `--list-displays` | List displays and exit. | — |
 | `--check` | Run dependency check and exit. | — |
 | `--version` | Print version and exit. | — |
@@ -57,6 +59,12 @@ linuxshare-cli
 
 # Share a specific X11 output at 60 fps into a chosen device
 linuxshare-cli --display DP-1 --fps 60 --device /dev/video0
+
+# Share a single X11 window (click it after running xdotool)
+linuxshare-cli --window "$(xdotool selectwindow)"
+
+# Keep a 4K screen at native resolution instead of scaling to 1080p
+linuxshare-cli --max-height 0
 
 # Debug a capture problem
 linuxshare-cli --verbose

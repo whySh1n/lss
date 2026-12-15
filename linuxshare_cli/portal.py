@@ -137,12 +137,16 @@ class Portal:
             self.session = None
 
 
-def pipeline(device, fps, fd, node, serial=None):
+def pipeline(device, fps, fd, node, serial=None, max_height=0):
     target = f"target-object={int(serial)}" if serial is not None else f"path={int(node)}"
+    caps = f"video/x-raw,framerate={fps}/1,format=YUY2"
+    if max_height:
+        # A height range lets videoscale shrink large sources but never enlarge
+        # small ones; square pixels make it keep the aspect ratio.
+        caps += f",pixel-aspect-ratio=1/1,height=[1,{int(max_height)}]"
     return ["gst-launch-1.0", "-q", "-e", "pipewiresrc", f"fd={fd}", target,
-            "!", "videoconvert", "!", "videorate", "!",
-            f"video/x-raw,framerate={fps}/1,format=YUY2", "!", "v4l2sink",
-            f"device={device}", "sync=false"]
+            "!", "videoconvert", "!", "videoscale", "!", "videorate", "!",
+            caps, "!", "v4l2sink", f"device={device}", "sync=false"]
 
 
 def main():
@@ -151,9 +155,13 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: cancelled.set())
 
     def lifeline():
-        while os.read(0, 1):
-            pass
-        cancelled.set()
+        try:
+            while os.read(0, 1):
+                pass
+        except OSError:
+            pass  # A broken lifeline means the parent is gone: stop too.
+        finally:
+            cancelled.set()
 
     threading.Thread(target=lifeline, daemon=True).start()
     portal = None
@@ -161,12 +169,13 @@ def main():
     try:
         from .capture import validate_options
         device, fps = sys.argv[1], int(sys.argv[2])
-        validate_options(device, fps)
+        max_height = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+        validate_options(device, fps, max_height)
         portal = Portal(cancelled)
         fd, node, serial = portal.open()
         if cancelled.is_set():
             return 1
-        child = subprocess.Popen(pipeline(device, fps, fd, node, serial),
+        child = subprocess.Popen(pipeline(device, fps, fd, node, serial, max_height),
                                  pass_fds=(fd,), stdin=subprocess.DEVNULL)
         print("LINUXSHARE_READY", flush=True)
         while child.poll() is None and not cancelled.is_set():

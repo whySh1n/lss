@@ -6,6 +6,7 @@ suitable for driving GTK status updates via ``GLib.idle_add``.
 
 from __future__ import annotations
 
+import shlex
 import threading
 import time
 from typing import Callable
@@ -22,8 +23,6 @@ list_displays_x11 = _cap.list_displays_x11
 list_loopback_devices = _v4l2.list_loopback_devices
 pick_device = _v4l2.pick_device
 is_module_loaded = _v4l2.is_module_loaded
-load_module = _v4l2.load_module
-unload_module = _v4l2.unload_module
 DEFAULT_CARD_LABEL = _v4l2.DEFAULT_CARD_LABEL
 
 
@@ -90,7 +89,14 @@ class CaptureController:
         if self.on_state_change:
             self.on_state_change(state, message)
 
-    def start(self, display=None, fps=30, device=None, window_id=None) -> None:
+    def start(
+        self,
+        display=None,
+        fps=30,
+        device=None,
+        window_id=None,
+        max_height=_cap.DEFAULT_MAX_HEIGHT,
+    ) -> None:
         with self._lock:
             if self._closed or (self.session and self.session.is_running()):
                 return
@@ -98,15 +104,16 @@ class CaptureController:
             try:
                 if not is_module_loaded():
                     raise CaptureError(
-                        "Load the camera first: sudo modprobe v4l2loopback "
-                        "exclusive_caps=1 card_label='LinuxShare Virtual Camera'"
+                        "Load the camera first: sudo "
+                        + shlex.join(_v4l2.modprobe_command())
                     )
                 dev = pick_device(device)
                 if not dev:
                     raise CaptureError("No writable, verified loopback output device")
                 self.device = dev
                 self.session = _cap.CaptureSession(
-                    detect_session_type(), dev, display, fps, window_id=window_id,
+                    detect_session_type(), dev, display, fps,
+                    window_id=window_id, max_height=max_height,
                 )
                 self._emit(self.STATE_STARTING, "Waiting for capture/portal consent")
                 self.session.start()

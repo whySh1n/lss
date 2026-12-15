@@ -1,3 +1,15 @@
+# Unreleased
+
+- Calls server: rate-limit per client behind a reverse proxy (`--behind-proxy`,
+  enabled in the supplied systemd unit). Previously every visitor shared one
+  bucket, so a single client could lock everyone out.
+- Virtual camera: cap output at 1080p by default (`--max-height`, `0` = native)
+  and always emit even frame sizes, which odd-sized X11 windows could break.
+- CLI: add `--window ID` for X11 window capture, matching the GUI.
+- Remove the unused `sudo -n modprobe` helpers; module loading stays manual.
+- Capture and call helpers now stop if their parent lifeline breaks with an error.
+- Remove a stray `.abacus.donotdelete` tool file from the repository.
+
 # Changes in 0.2.0
 
 - Add one-to-one browser-link calls with screen sharing and two-way voice.

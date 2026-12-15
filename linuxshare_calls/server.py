@@ -28,6 +28,8 @@ class Config:
     turn_urls: tuple = ()
     turn_secret: str = ""
     relay_only: bool = True
+    # Set when a reverse proxy on loopback (e.g. Caddy) fronts the service.
+    trust_proxy: bool = False
 
     def validate(self):
         parsed = urlsplit(self.origin)
@@ -87,16 +89,19 @@ class Config:
 class Limit:
     def __init__(self):
         self.hits = defaultdict(deque)
+        self.windows = {}
 
     def allow(self, key, maximum=60, window=60):
         now = time.monotonic()
         # Bound buckets as well as requests. Do not retain IP addresses indefinitely.
         for old in list(self.hits):
-            if not self.hits[old] or self.hits[old][-1] < now - 60:
+            if not self.hits[old] or self.hits[old][-1] <= now - self.windows[old]:
                 del self.hits[old]
+                del self.windows[old]
         if key not in self.hits and len(self.hits) >= 1024:
             return False
         queue = self.hits[key]
+        self.windows[key] = window
         while queue and queue[0] <= now - window:
             queue.popleft()
         if len(queue) >= maximum:
@@ -112,6 +117,22 @@ AUTH = web.AppKey("create_digest", bytes)
 CLOSERS = web.AppKey("closing_tasks", set)
 
 
+LOOPBACK = ("127.0.0.1", "::1")
+
+
+def client_address(request):
+    """Rate-limit key. Behind a loopback proxy every peer would otherwise be
+    127.0.0.1, letting one client exhaust the limit for everybody."""
+    remote = request.remote or "unknown"
+    if request.app[CONFIG].trust_proxy and remote in LOOPBACK:
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        # The proxy appends the address it saw; earlier entries are client-supplied.
+        last = forwarded.rsplit(",", 1)[-1].strip()
+        if last:
+            return last[:64]
+    return remote
+
+
 @web.middleware
 async def security(request, handler):
     config = request.app[CONFIG]
@@ -120,7 +141,7 @@ async def security(request, handler):
     if request.path.startswith(("/api/", "/ws")):
         if request.headers.get("Origin") != config.origin:
             raise web.HTTPForbidden(text="Invalid origin")
-        if not request.app[LIMIT].allow(request.remote or "unknown"):
+        if not request.app[LIMIT].allow(client_address(request)):
             raise web.HTTPTooManyRequests(text="Try again later")
     try:
         response = await handler(request)
@@ -392,6 +413,12 @@ def main():
     parser.add_argument(
         "--dev", action="store_true", help="loopback-only local testing"
     )
+    parser.add_argument(
+        "--behind-proxy",
+        action="store_true",
+        default=os.environ.get("LINUXSHARE_BEHIND_PROXY") == "1",
+        help="rate-limit by the X-Forwarded-For address a loopback proxy adds",
+    )
     args = parser.parse_args()
     origin = os.environ.get(
         "LINUXSHARE_ORIGIN", f"http://127.0.0.1:{args.port}" if args.dev else ""
@@ -405,6 +432,7 @@ def main():
             filter(None, os.environ.get("LINUXSHARE_TURN_URLS", "").split(","))
         ),
         turn_secret=os.environ.get("LINUXSHARE_TURN_SECRET", ""),
+        trust_proxy=args.behind_proxy,
     )
     try:
         app = make_app(config)

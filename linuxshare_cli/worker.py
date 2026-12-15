@@ -12,9 +12,13 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: stopped.set())
 
     def lifeline():
-        while os.read(0, 1):
-            pass
-        stopped.set()
+        try:
+            while os.read(0, 1):
+                pass
+        except OSError:
+            pass  # A broken lifeline means the parent is gone: stop too.
+        finally:
+            stopped.set()
 
     threading.Thread(target=lifeline, daemon=True).start()
     child = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL)

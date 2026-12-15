@@ -59,8 +59,11 @@ The repository contains templates, not live hosting credentials.
 4. Install the supplied systemd service and Caddy configuration, replacing the
    example domain. Caddy terminates HTTPS and forwards WebSockets to
    `127.0.0.1:8787`. Keep that backend port inaccessible externally. Preserve
-   the original Host and Origin headers; the application checks exact origin
-   and does not trust forwarded headers. Use **one process/worker**, since
+   the original Host and Origin headers; the application checks exact origin.
+   The supplied service runs with `--behind-proxy`, so rate limits apply per
+   client using the address Caddy appends to `X-Forwarded-For` (only trusted on
+   loopback connections). Without it, every visitor shares the proxy's single
+   rate-limit bucket. Use **one process/worker**, since
    authorization state is deliberately in-memory; multiple workers are unsupported.
 5. Configure private TURN using the example as a starting point, including
    TLS certificates, authentication, quotas, internal-address restrictions,
@@ -79,7 +82,7 @@ The repository contains templates, not live hosting credentials.
 Example foreground deployment command (environment already loaded securely):
 
 ```bash
-/opt/linuxshare/venv/bin/linuxshare-call-server --port 8787
+/opt/linuxshare/venv/bin/linuxshare-call-server --port 8787 --behind-proxy
 ```
 
 Do not disable certificate validation or loosen the origin checks. Configure
