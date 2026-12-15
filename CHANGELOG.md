@@ -1,5 +1,7 @@
 # Unreleased
 
+- Security: require aiohttp 3.14.4 for the calls server. 3.14.3 has 17
+  published advisories (PYSEC-2026-4365 to -4400); redeploy existing servers.
 - Calls server: rate-limit per client behind a reverse proxy (`--behind-proxy`,
   enabled in the supplied systemd unit). Previously every visitor shared one
   bucket, so a single client could lock everyone out.
