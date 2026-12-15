@@ -9,6 +9,8 @@
 - Remove the unused `sudo -n modprobe` helpers; module loading stays manual.
 - Capture and call helpers now stop if their parent lifeline breaks with an error.
 - Remove a stray `.abacus.donotdelete` tool file from the repository.
+- Docs: README, CLI guide, man page and deployment guide cover the new
+  options; repository links point to `whySh1n/lss`.
 
 # Changes in 0.2.0
 
@@ -62,5 +64,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Desktop entry and SVG icon.
 - Unit tests and GitHub Actions CI (tests + lint).
 
-[Unreleased]: https://github.com/whySh1n/linux-screen-share/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/whySh1n/linux-screen-share/releases/tag/v0.1.0
+[Unreleased]: https://github.com/whySh1n/lss/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/whySh1n/lss/releases/tag/v0.1.0

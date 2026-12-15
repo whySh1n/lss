@@ -1,7 +1,7 @@
 # LinuxShare — share your Linux screen as a virtual webcam
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Tests](https://github.com/whySh1n/linux-screen-share/actions/workflows/test.yml/badge.svg)](https://github.com/whySh1n/linux-screen-share/actions/workflows/test.yml)
+[![Tests](https://github.com/whySh1n/lss/actions/workflows/test.yml/badge.svg)](https://github.com/whySh1n/lss/actions/workflows/test.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
 **LinuxShare** offers private screen/voice calls and a separate virtual-camera mode.
@@ -45,6 +45,8 @@ invalidates the invitation; old links cannot reconnect.
 The default launch is a **same-computer local demonstration**. Internet calls
 require your own HTTPS signaling deployment and private TURN service; no public
 hosting is bundled. Set `LINUXSHARE_CALL_URL` to your deployed service.
+Behind a reverse proxy such as Caddy, run the server with `--behind-proxy`
+(the supplied systemd unit does) so rate limits apply per visitor.
 See [private calls and deployment](docs/private-calls.md) and
 [security model](SECURITY.md). No product can guarantee 100% security or erase
 recordings made by a recipient. Calls run in a browser tab; close/end that tab
@@ -56,7 +58,8 @@ to revoke remote access.
 - 🪟 Share an **individual window** (X11)
 - 🔌 Feeds a **v4l2loopback** virtual camera any video app can select
 - 🧭 **Auto-detects X11 vs Wayland**
-- 🎛️ **CLI** with flags for display, device, framerate
+- 🎛️ **CLI** with flags for display, window, device, framerate and output size
+- 📐 Downscales HiDPI/4K sources to **1080p by default** (aspect ratio kept)
 - 🖼️ **GTK4 / libadwaita GUI** with monitor/window picker
 - 📌 **System tray** icon (show / stop / quit)
 - ⚙️ **Settings** (FPS, device, autostart) saved to `~/.config/linuxshare/config.json`
@@ -131,7 +134,18 @@ linuxshare-cli
 
 # Share a specific X11 output at 60 fps into /dev/video0
 linuxshare-cli --display HDMI-1 --fps 60 --device /dev/video0
+
+# Share one X11 window (click it after running the command)
+linuxshare-cli --window "$(xdotool selectwindow)"
+
+# Keep native resolution instead of the default 1080p cap
+linuxshare-cli --max-height 0
 ```
+
+Sources taller than 1080 pixels are scaled down, keeping the aspect ratio,
+because most video apps negotiate 1080p or less from a webcam. Use
+`--max-height 720` to save CPU, or `--max-height 0` for native size. On
+Wayland, choose the monitor or window in the desktop portal dialog.
 
 The tool prints which `/dev/videoN` device is in use, e.g.:
 

@@ -39,9 +39,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/whySh1n/linux-screen-share"
-Repository = "https://github.com/whySh1n/linux-screen-share"
-Issues = "https://github.com/whySh1n/linux-screen-share/issues"
+Homepage = "https://github.com/whySh1n/lss"
+Repository = "https://github.com/whySh1n/lss"
+Issues = "https://github.com/whySh1n/lss/issues"
 
 [project.scripts]
 linuxshare-call = "linuxshare_calls.launcher:main"

@@ -4,7 +4,7 @@ pkgver=0.2.0
 pkgrel=1
 pkgdesc="Share your Linux screen as a virtual webcam (CLI + GTK4 GUI)"
 arch=('any')
-url="https://github.com/whySh1n/linux-screen-share"
+url="https://github.com/whySh1n/lss"
 license=('MIT')
 depends=(
     'python'

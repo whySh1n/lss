@@ -68,8 +68,8 @@ options v4l2loopback exclusive_caps=1 card_label="LinuxShare Virtual Camera"
 ### From source (any distro)
 
 ```bash
-git clone https://github.com/whySh1n/linux-screen-share.git
-cd linux-screen-share
+git clone https://github.com/whySh1n/lss.git
+cd lss
 ./install.sh
 ```
 

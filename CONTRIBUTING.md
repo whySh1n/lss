@@ -8,8 +8,8 @@ set up a development environment, run the tests, and submit changes.
 Requires Python 3.10+.
 
 ```bash
-git clone https://github.com/whySh1n/linux-screen-share.git
-cd linux-screen-share
+git clone https://github.com/whySh1n/lss.git
+cd lss
 
 python -m venv .venv
 source .venv/bin/activate

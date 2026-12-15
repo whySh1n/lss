@@ -7,7 +7,7 @@ Build-Depends: debhelper-compat (= 13),
                python3-all,
                python3-setuptools
 Standards-Version: 4.6.2
-Homepage: https://github.com/whySh1n/linux-screen-share
+Homepage: https://github.com/whySh1n/lss
 Rules-Requires-Root: no
 
 Package: linux-screen-share
