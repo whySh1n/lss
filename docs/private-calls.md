@@ -65,7 +65,9 @@ The repository contains templates, not live hosting credentials.
    loopback connections). Without it, every visitor shares the proxy's single
    rate-limit bucket. Use **one process/worker**, since
    authorization state is deliberately in-memory; multiple workers are unsupported.
-5. Configure private TURN using the example as a starting point, including
+5. Configure private TURN using the example as a starting point. Use coturn
+   4.17.0 or newer, or a distro package carrying the 2026 security fixes: older
+   versions let clients bypass `denied-peer-ip`. Set up
    TLS certificates, authentication, quotas, internal-address restrictions,
    and firewall ports. Coturn's REST shared secret must match the server's
    `LINUXSHARE_TURN_SECRET`. Open 3478 UDP/TCP, 5349 TCP, and the configured UDP
@@ -125,7 +127,8 @@ future sharing; it cannot delete copies or buffered frames already received.
 There is no built-in recording. No camera video or system-audio sharing is
 requested. The browser may reveal device/network metadata to the service.
 
-TURN credentials expire at the session deadline plus 30 seconds. Ending a call
+TURN credentials are issued only after the host approves the guest, and expire
+at the session deadline plus 30 seconds. Ending a call
 revokes its signaling/media session, but does not immediately invalidate a
 previously issued coturn credential or force-delete TURN allocations. Quotas
 limit that residual relay-resource exposure; the credential alone cannot
