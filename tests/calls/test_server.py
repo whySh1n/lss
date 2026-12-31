@@ -203,7 +203,10 @@ async def test_restart_cleanup_invalidates_rooms(service):
 def _fake_request(app, remote, forwarded=None):
     from types import SimpleNamespace
 
-    headers = {"X-Forwarded-For": forwarded} if forwarded else {}
+    from multidict import CIMultiDict
+
+    lines = [forwarded] if isinstance(forwarded, str) else forwarded or []
+    headers = CIMultiDict(("X-Forwarded-For", line) for line in lines)
     return SimpleNamespace(app=app, remote=remote, headers=headers)
 
 
@@ -230,10 +233,61 @@ async def test_limit_is_per_client_and_forgets_idle_buckets():
     assert all(limit.allow("a", maximum=3) for _ in range(3))
     assert not limit.allow("a", maximum=3)
     assert limit.allow("b", maximum=3)  # One noisy client does not block others.
-    # Simulate an idle bucket.
+    # Simulate an idle bucket and the next once-a-second sweep.
+    limit.next_sweep = 0
     limit.hits["a"] = type(limit.hits["a"])(t - 120 for t in limit.hits["a"])
     limit.allow("c")
     assert "a" not in limit.hits and "a" not in limit.windows
+
+
+async def test_rate_limit_key_normalises_addresses():
+    from linuxshare_calls.server import client_address
+
+    config = Config("http://127.0.0.1:1", KEY, development=True, trust_proxy=True)
+    app = make_app(config)
+
+    def key(*lines):
+        return client_address(_fake_request(app, "127.0.0.1", list(lines)))
+
+    # A proxy that adds its own header line must win over the client's line.
+    assert key("6.6.6.6", "203.0.113.9") == "203.0.113.9"
+    # One IPv6 subscriber usually controls a whole /64.
+    assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff::9") == "2001:db8:1:2::/64"
+    assert key("2001:db8:1:3::1") != key("2001:db8:1:2::1")
+    assert key("::ffff:203.0.113.9") == "203.0.113.9"
+    assert key("not an address") == key() == "127.0.0.1"
+
+
+async def test_other_visitors_cannot_exhaust_websockets(aiohttp_client):
+    config = Config("http://127.0.0.1:1", KEY, development=True, trust_proxy=True)
+    app = make_app(config)
+    client = await aiohttp_client(app)
+    config.origin = str(client.make_url("/")).rstrip("/")
+    client.session.headers["Origin"] = config.origin
+    for number in range(120):
+        ws = await client.ws_connect(
+            "/ws", headers={"X-Forwarded-For": f"203.0.113.{number % 3}"}
+        )
+        await ws.close()
+    data = await create(client)
+    host = await attach(client, data, "host")  # Previously HTTP 429 for everyone.
+    await host.close()
+
+
+async def test_unauthenticated_sockets_are_bounded_and_released(service):
+    from linuxshare_calls.server import PENDING, PENDING_PER_CLIENT
+
+    client, app = service
+    data = await create(client)
+    host = await attach(client, data, "host")
+    assert not app[PENDING]  # Authenticated sockets do not count.
+    waiting = [await client.ws_connect("/ws") for _ in range(PENDING_PER_CLIENT)]
+    assert (await client.get("/ws")).status == 429
+    for ws in waiting:
+        await ws.close()
+    await asyncio.sleep(0.05)
+    assert not app[PENDING]
+    await host.close()
 
 
 async def test_relay_credentials_only_after_approval(service):
@@ -262,3 +316,38 @@ async def test_relay_credentials_only_after_approval(service):
         assert message["ice"]["iceServers"][0]["username"].endswith(role)
     await ws.close()
     await guest.close()
+
+
+@pytest.mark.parametrize(
+    "body, kind",
+    [
+        ("[" * 8000, "application/json"),
+        ("{}", "application/json; charset=bogus"),
+        ("[]", "application/json"),
+    ],
+)
+async def test_malformed_requests_are_client_errors(service, body, kind):
+    client, _ = service
+    response = await client.post(
+        "/api/join", data=body, headers={"Content-Type": kind}
+    )
+    assert response.status == 400
+
+
+@pytest.mark.parametrize(
+    "create_key, turn_secret",
+    [
+        (KEY, "REPLACE_WITH_A_DIFFERENT_RANDOM_SECRET"),
+        ("REPLACE_WITH_" + "x" * 32, "s" * 40),
+        (KEY, KEY),
+    ],
+)
+async def test_example_or_shared_secrets_rejected(create_key, turn_secret):
+    config = Config(
+        "https://calls.example.org",
+        create_key,
+        turn_urls=("turns:turn.example.org",),
+        turn_secret=turn_secret,
+    )
+    with pytest.raises(ValueError):
+        config.validate()

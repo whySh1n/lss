@@ -3,11 +3,12 @@
 import argparse
 import asyncio
 import base64
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 import hashlib
 import hmac
 from importlib.resources import files
+import ipaddress
 import json
 import os
 import time
@@ -61,6 +62,10 @@ class Config:
             raise ValueError("Only TURN URLs are supported")
         if self.turn_urls and len(self.turn_secret) < 32:
             raise ValueError("TURN secret is required")
+        if any("REPLACE_WITH" in v for v in (self.create_key, self.turn_secret)):
+            raise ValueError("Replace the published example secrets with random ones")
+        if self.turn_secret and self.turn_secret == self.create_key:
+            raise ValueError("Creation key and TURN secret must be different")
         return self
 
     def ice(self, room, role):
@@ -87,18 +92,23 @@ class Config:
 
 
 class Limit:
+    MAX_BUCKETS = 8192
+
     def __init__(self):
         self.hits = defaultdict(deque)
         self.windows = {}
+        self.next_sweep = 0.0
 
     def allow(self, key, maximum=60, window=60):
         now = time.monotonic()
         # Bound buckets as well as requests. Do not retain IP addresses indefinitely.
-        for old in list(self.hits):
-            if not self.hits[old] or self.hits[old][-1] <= now - self.windows[old]:
-                del self.hits[old]
-                del self.windows[old]
-        if key not in self.hits and len(self.hits) >= 1024:
+        if now >= self.next_sweep:
+            self.next_sweep = now + 1
+            for old in list(self.hits):
+                if not self.hits[old] or self.hits[old][-1] <= now - self.windows[old]:
+                    del self.hits[old]
+                    del self.windows[old]
+        if key not in self.hits and len(self.hits) >= self.MAX_BUCKETS:
             return False
         queue = self.hits[key]
         self.windows[key] = window
@@ -113,6 +123,11 @@ class Limit:
 CONFIG = web.AppKey("config", Config)
 ROOMS = web.AppKey("rooms", Rooms)
 LIMIT = web.AppKey("limit", Limit)
+# Separate from LIMIT, so a flood of visitors cannot use up live calls' buckets.
+CALL_LIMIT = web.AppKey("call_limit", Limit)
+# Sockets that have not presented a valid capability yet, by client address.
+PENDING = web.AppKey("pending_sockets", Counter)
+PENDING_PER_CLIENT, PENDING_TOTAL = 8, 256
 AUTH = web.AppKey("create_digest", bytes)
 CLOSERS = web.AppKey("closing_tasks", set)
 
@@ -120,17 +135,33 @@ CLOSERS = web.AppKey("closing_tasks", set)
 LOOPBACK = ("127.0.0.1", "::1")
 
 
+def rate_key(address):
+    """One key per IPv4 address or IPv6 /64, the usual size of one subscriber."""
+    ip = ipaddress.ip_address(address)
+    if ip.version == 4:
+        return str(ip)
+    if ip.ipv4_mapped:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network((int(ip), 64), strict=False))
+
+
 def client_address(request):
     """Rate-limit key. Behind a loopback proxy every peer would otherwise be
     127.0.0.1, letting one client exhaust the limit for everybody."""
     remote = request.remote or "unknown"
     if request.app[CONFIG].trust_proxy and remote in LOOPBACK:
-        forwarded = request.headers.get("X-Forwarded-For", "")
         # The proxy appends the address it saw; earlier entries are client-supplied.
-        last = forwarded.rsplit(",", 1)[-1].strip()
-        if last:
-            return last[:64]
-    return remote
+        # Some proxies append a second header line instead of extending the first.
+        lines = request.headers.getall("X-Forwarded-For", [])
+        last = lines[-1].rsplit(",", 1)[-1].strip() if lines else ""
+        try:
+            return rate_key(last)
+        except ValueError:
+            pass  # Missing or malformed: use the proxy's own shared bucket.
+    try:
+        return rate_key(remote)
+    except ValueError:
+        return remote
 
 
 @web.middleware
@@ -149,7 +180,7 @@ async def security(request, handler):
         response = web.json_response(
             {"error": "Session unavailable or request denied"}, status=403
         )
-    except (json.JSONDecodeError, TypeError, KeyError, ValueError):
+    except (LookupError, RecursionError, TypeError, ValueError):
         response = web.json_response({"error": "Invalid request"}, status=400)
     return response
 
@@ -161,6 +192,8 @@ async def headers(request, response):
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY",
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Cross-Origin-Resource-Policy": "same-origin",
             "Permissions-Policy": "camera=(), microphone=(self), display-capture=(self)",
             "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
             "connect-src 'self'; media-src 'self' blob:; img-src 'self'; "
@@ -306,18 +339,27 @@ def validate_sdp(message):
 
 
 async def socket(request):
-    if not request.app[LIMIT].allow("websocket-global", maximum=120):
+    # Bound unauthenticated sockets by concurrency. A global request rate would let
+    # any two addresses lock every host and guest out of the service.
+    pending, client = request.app[PENDING], client_address(request)
+    if pending[client] >= PENDING_PER_CLIENT or pending.total() >= PENDING_TOTAL:
         raise web.HTTPTooManyRequests()
     ws = web.WebSocketResponse(
         heartbeat=5, max_msg_size=65536, compress=False, timeout=1
     )
-    await ws.prepare(request)
     room = None
+    pending[client] += 1
     try:
-        data = await ws.receive_json(timeout=5)
-        room, peer = request.app[ROOMS].attach(
-            data["room"], data["role"], data["token"], ws
-        )
+        try:
+            await ws.prepare(request)
+            data = await ws.receive_json(timeout=5)
+            room, peer = request.app[ROOMS].attach(
+                data["room"], data["role"], data["token"], ws
+            )
+        finally:
+            pending[client] -= 1
+            if not pending[client]:
+                del pending[client]
         role = data["role"]
         await ws.send_json(
             {
@@ -336,7 +378,7 @@ async def socket(request):
         async for message in ws:
             if message.type != WSMsgType.TEXT:
                 break
-            if not request.app[LIMIT].allow(
+            if not request.app[CALL_LIMIT].allow(
                 f"{room.id}:{role}", maximum=300, window=60
             ):
                 raise Denied("Rate limited")
@@ -345,10 +387,10 @@ async def socket(request):
                 raise Denied("Invalid message")
             await handle(request.app, room, role, data)
     except (
-        Denied,
         ValueError,
         TypeError,
         KeyError,
+        RecursionError,
         asyncio.TimeoutError,
         ConnectionError,
     ):
@@ -394,6 +436,7 @@ def make_app(config):
     app[CONFIG], app[AUTH] = config, digest(config.create_key)
     app[ROOMS], app[LIMIT] = Rooms(config.invite_seconds, config.call_seconds), Limit()
     app[CLOSERS] = set()
+    app[CALL_LIMIT], app[PENDING] = Limit(), Counter()
     app.router.add_get("/", page)
     app.router.add_get("/assets/{name}", page)
     app.router.add_post("/api/create", create)
