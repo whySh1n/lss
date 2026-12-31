@@ -30,6 +30,8 @@ for target in "$venv" "$prefix/bin/linuxshare-cli" "$prefix/bin/linuxshare-gui" 
         exit 1
     fi
 done
+# python3 -c/-m import from the current directory, so leave the caller's.
+cd -- "$source_dir"
 python3 -c 'import sys, venv; assert sys.version_info >= (3, 10), "Python 3.10+ required"'
 printf 'Source: %s\nVirtual environment: %s\nLaunchers: %s/bin\n' "$source_dir" "$venv" "$prefix"
 if "$dry_run"; then
@@ -41,8 +43,10 @@ mkdir -p -- "$prefix/lib" "$prefix/bin"
 mkdir -- "$venv"
 echo 'Creating environment; a failed install may leave this directory for inspection.'
 python3 -m venv --system-site-packages "$venv"
+# Audited versions only; an unpinned install could pull in a newer, unreviewed one.
 # Do not install PyGObject from pip: it must match the system GTK libraries.
-"$venv/bin/python" -m pip --isolated install "${source_dir}[calls]"
+"$venv/bin/python" -m pip --isolated install \
+    --constraint "$source_dir/deployment/requirements-calls.txt" "${source_dir}[calls]"
 "$venv/bin/linuxshare-cli" --version
 ln -s -- "$venv/bin/linuxshare-cli" "$prefix/bin/linuxshare-cli"
 ln -s -- "$venv/bin/linuxshare-gui" "$prefix/bin/linuxshare-gui"

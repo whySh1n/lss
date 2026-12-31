@@ -105,7 +105,8 @@ From a trusted checkout, run:
 ~/.local/bin/linuxshare-cli --check
 ```
 
-The script installs the private-calls dependencies and this checkout into `~/.local/lib/linuxshare-venv`, with
+The script installs the private-calls dependencies (at the audited versions in
+`deployment/requirements-calls.txt`) and this checkout into `~/.local/lib/linuxshare-venv`, with
 launchers in `~/.local/bin`. Add that bin directory to your PATH if necessary.
 Use `--prefix /absolute/path` to choose another destination. Python 3.10+,
 venv and pip are required (Debian/Ubuntu: `python3-venv`). Build dependencies
@@ -133,4 +134,4 @@ the venv. `linuxshare-call` opens a local same-computer demonstration by default
 Internet links need [HTTPS/TURN deployment](private-calls.md); installation on
 your desktop alone does not create public hosting. Existing installs can be
 updated deliberately with `~/.local/lib/linuxshare-venv/bin/python -m pip install
-'.[calls]'` from the trusted checkout; `install.sh` itself refuses overwrites.
+-c deployment/requirements-calls.txt '.[calls]'` from the trusted checkout; `install.sh` itself refuses overwrites.
