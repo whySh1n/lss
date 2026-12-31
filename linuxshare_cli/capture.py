@@ -11,10 +11,11 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import threading
 from collections import deque
 from dataclasses import dataclass
+
+from .child import module_command
 
 
 class CaptureError(RuntimeError):
@@ -94,7 +95,8 @@ def list_displays_x11() -> list[Display]:
         return []
     try:
         out = subprocess.run(
-            ["xrandr", "--query"], capture_output=True, text=True, check=False
+            ["xrandr", "--query"], capture_output=True, text=True, check=False,
+            timeout=10,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return []
@@ -203,10 +205,7 @@ def build_wayland_command(
     validate_options(device, fps, max_height)
     if not shutil.which("gst-launch-1.0"):
         raise CaptureError("gst-launch-1.0 not found; install GStreamer")
-    return [
-        sys.executable, "-m", "linuxshare_cli.portal", device, str(fps),
-        str(max_height),
-    ]
+    return module_command("linuxshare_cli.portal", device, str(fps), str(max_height))
 
 
 def build_capture_command(
@@ -281,7 +280,7 @@ class CaptureSession:
         self.ready.clear()
         try:
             self.process = subprocess.Popen(  # noqa: S603
-                ([sys.executable, "-m", "linuxshare_cli.worker", *self.command]
+                (module_command("linuxshare_cli.worker", *self.command)
                  if self.session_type == "x11" else self.command),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE if self.session_type == "wayland" else subprocess.DEVNULL,

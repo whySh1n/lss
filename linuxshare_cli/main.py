@@ -176,7 +176,7 @@ def run(argv: list[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    _log(args.verbose, f"Capture command: {' '.join(session.command)}")
+    _log(args.verbose, f"Capture command: {shlex.join(session.command)}")
 
     stop_requested = {"flag": False}
 

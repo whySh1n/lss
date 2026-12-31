@@ -8,10 +8,11 @@ import secrets
 import signal
 import socket
 import subprocess
-import sys
 import threading
 from urllib.parse import urlsplit
 import webbrowser
+
+from linuxshare_cli.child import module_command
 
 
 def service_url(value):
@@ -40,7 +41,7 @@ def open_call():
     if importlib.util.find_spec("aiohttp") is None:
         raise RuntimeError("Install the calls extra, or configure LINUXSHARE_CALL_URL")
     return subprocess.Popen(
-        [sys.executable, "-m", "linuxshare_calls.launcher", "--parent-lifeline"],
+        module_command("linuxshare_calls.launcher", "--parent-lifeline"),
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
