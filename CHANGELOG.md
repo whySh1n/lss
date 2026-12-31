@@ -1,5 +1,22 @@
 # Unreleased
 
+- Security: helper processes no longer import Python modules from the current
+  directory. Starting LinuxShare inside a folder with a planted `uuid.py` or
+  `gi/` ran that file as you. Login autostart now uses the installed launcher.
+- Security: TURN relay credentials are sent only after the host approves the
+  guest. A rejected guest used to keep working relay credentials for an hour.
+- Security: two addresses could lock everyone out of the calls server by opening
+  WebSockets, and one IPv6 subscriber could fill the rate-limit table. Limits now
+  apply per IPv4 address or IPv6 /64, and live calls have their own.
+- Calls server: read the proxy's own `X-Forwarded-For` line when there are
+  several; refuse the published example secrets and a reused secret; answer 400
+  instead of 500 to an unknown charset; send opener and resource policy headers.
+- Calls page: a guest can no longer replace the host's preview with their video.
+- Deployment: stricter systemd sandbox; the TURN example blocks IPv4-mapped,
+  NAT64, 6to4 and other internal ranges and names the coturn version to use.
+- `install.sh` installs the audited dependency versions, not the newest ones.
+- Ignore an empty or relative `XDG_CONFIG_HOME`; add timeouts to helper tools.
+- CI: pin actions to commits and run ShellCheck.
 - Security: require aiohttp 3.14.4 for the calls server. 3.14.3 has 17
   published advisories (PYSEC-2026-4365 to -4400); redeploy existing servers.
 - Calls server: rate-limit per client behind a reverse proxy (`--behind-proxy`,

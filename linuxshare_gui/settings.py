@@ -13,10 +13,14 @@ import tempfile
 import sys
 from dataclasses import asdict, dataclass
 
-CONFIG_DIR = os.path.join(
-    os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
-    "linuxshare",
-)
+
+def _config_home() -> str:
+    """XDG base directory; empty or relative values must be ignored (XDG spec)."""
+    value = os.environ.get("XDG_CONFIG_HOME", "")
+    return value if os.path.isabs(value) else os.path.expanduser("~/.config")
+
+
+CONFIG_DIR = os.path.join(_config_home(), "linuxshare")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 
 VALID_FPS = (15, 24, 30, 60)
@@ -77,20 +81,29 @@ def save_config(config: Config, path: str = CONFIG_PATH) -> None:
 
 # --- Autostart (XDG desktop entry) --------------------------------------
 
-AUTOSTART_DIR = os.path.join(
-    os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
-    "autostart",
-)
+AUTOSTART_DIR = os.path.join(_config_home(), "autostart")
 AUTOSTART_PATH = os.path.join(AUTOSTART_DIR, "linuxshare-gui.desktop")
 
 _AUTOSTART_ENTRY = """[Desktop Entry]
 Type=Application
 Name=LinuxShare
-Exec={executable} -m linuxshare_gui.main
+Exec={command}
 Icon=linuxshare
 X-GNOME-Autostart-enabled=true
 Comment=Start LinuxShare screen sharing on login
 """
+
+
+def _autostart_exec() -> str:
+    """Quoted Exec value. The launcher script beside the interpreter is preferred:
+    unlike ``python -m`` it does not import modules from the login directory."""
+    launcher = os.path.join(os.path.dirname(sys.executable), "linuxshare-gui")
+    suffix = ""
+    if not os.access(launcher, os.X_OK):
+        launcher, suffix = sys.executable, " -m linuxshare_gui.main"
+    for char in ("\\", '"', "$", "`"):
+        launcher = launcher.replace(char, "\\" + char)
+    return '"' + launcher.replace("%", "%%") + '"' + suffix
 
 
 def set_autostart(enabled: bool) -> None:
@@ -98,9 +111,7 @@ def set_autostart(enabled: bool) -> None:
     if enabled:
         os.makedirs(AUTOSTART_DIR, exist_ok=True)
         with open(AUTOSTART_PATH, "w", encoding="utf-8") as fh:
-            executable = sys.executable.replace("\\", "\\\\").replace('"', '\\"')
-            executable = executable.replace("$", "\\$").replace("`", "\\`").replace("%", "%%")
-            fh.write(_AUTOSTART_ENTRY.format(executable='"' + executable + '"'))
+            fh.write(_AUTOSTART_ENTRY.format(command=_autostart_exec()))
     else:
         try:
             os.remove(AUTOSTART_PATH)

@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 import threading
+
+from linuxshare_cli.child import module_command
 
 
 class TrayIcon:
@@ -13,7 +14,7 @@ class TrayIcon:
         self._actions = {"show": on_show, "stop": on_stop, "quit": on_quit}
         self._idle_add = GLib.idle_add
         self._process = subprocess.Popen(
-            [sys.executable, "-m", "linuxshare_gui.tray_helper", icon_name],
+            module_command("linuxshare_gui.tray_helper", icon_name),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True,
         )

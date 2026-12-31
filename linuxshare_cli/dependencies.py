@@ -89,6 +89,7 @@ def module_available(module: str = "v4l2loopback") -> bool:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
+            timeout=10,
         )
         return result.returncode == 0
     except (OSError, subprocess.SubprocessError):

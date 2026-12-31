@@ -43,6 +43,7 @@ def list_windows_x11() -> list[tuple[str, str]]:
             capture_output=True,
             text=True,
             check=False,
+            timeout=10,
         ).stdout.split()
     except (OSError, subprocess.SubprocessError):
         return []
@@ -55,6 +56,7 @@ def list_windows_x11() -> list[tuple[str, str]]:
                 capture_output=True,
                 text=True,
                 check=False,
+                timeout=2,
             ).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             title = ""

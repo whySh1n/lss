@@ -68,7 +68,7 @@
     if (ended) return;
     switch (data.type) {
       case "hello":
-        iceConfig = data.ice; leaseUntil = performance.now() + 10000;
+        leaseUntil = performance.now() + 10000;
         if (data.development) show("local-warning");
         durationTimer = setTimeout(() => finish("Maximum call duration reached. Access revoked."), data.callSeconds * 1000);
         status(role === "host" ? "Invitation ready. Waiting for one guest." : "Waiting for the host to approve you.");
@@ -81,7 +81,7 @@
         $("host-code").textContent = data.code; show("approval-panel");
         status("Verify your guest, then approve or reject this connection."); break;
       case "approved":
-        approved = true; show("approval-panel", false); show("guest-code-panel", false);
+        approved = true; iceConfig = data.ice; show("approval-panel", false); show("guest-code-panel", false);
         $("prepare").textContent = role === "host" ? "Share screen & enable microphone" : "Enable microphone & join";
         show("prepare"); status("Approved. Choose to enable your screen/microphone when ready."); break;
       case "negotiate": {
@@ -151,6 +151,8 @@
       pc.ontrack = event => {
         const stream = new MediaStream([event.track]);
         if (event.track.kind === "video") {
+          // The host only sends video; never let a guest replace the host's preview.
+          if (role === "host") return;
           $("screen").srcObject = stream; show("screen"); show("placeholder", false);
         } else {
           $("voice").srcObject = stream;
@@ -158,7 +160,8 @@
         }
       };
       if (screen) {
-        screen.getVideoTracks().forEach(track => pc.addTrack(track, screen));
+        screen.getVideoTracks().forEach(track =>
+          pc.addTransceiver(track, {direction: "sendonly", streams: [screen]}));
         $("screen").srcObject = screen; show("screen"); show("placeholder", false);
       } else pc.addTransceiver("video", {direction: "recvonly"});
       microphone.getAudioTracks().forEach(track => pc.addTrack(track, microphone));
