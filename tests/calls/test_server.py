@@ -2,7 +2,7 @@ import asyncio
 import pytest
 import pytest_asyncio
 from aiohttp import WSMsgType
-from linuxshare_calls.server import Config, make_app, ROOMS, end
+from linuxshare_calls.server import CONFIG, Config, make_app, ROOMS, end
 
 pytestmark = pytest.mark.asyncio
 KEY = "test-creation-key-" + "x" * 32
@@ -234,3 +234,31 @@ async def test_limit_is_per_client_and_forgets_idle_buckets():
     limit.hits["a"] = type(limit.hits["a"])(t - 120 for t in limit.hits["a"])
     limit.allow("c")
     assert "a" not in limit.hits and "a" not in limit.windows
+
+
+async def test_relay_credentials_only_after_approval(service):
+    client, app = service
+    config = app[CONFIG]
+    config.turn_urls, config.turn_secret = ("turns:turn.example.org",), "s" * 40
+    data = await create(client)
+    ws = await client.ws_connect("/ws")
+    await ws.send_json({"room": data["room"], "role": "host", "token": data["token"]})
+    assert "credential" not in (await ws.receive(timeout=2)).data
+    response = await client.post(
+        "/api/join",
+        json={"room": data["room"], "invitation": data["invitation"], "name": "G"},
+    )
+    guest = await client.ws_connect("/ws")
+    await guest.send_json(
+        {"room": data["room"], "role": "guest", "token": (await response.json())["token"]}
+    )
+    assert "credential" not in (await guest.receive(timeout=2)).data
+    assert (await ws.receive_json(timeout=2))["type"] == "waiting"
+    await ws.send_json({"type": "approve"})
+    for peer, role in ((ws, "host"), (guest, "guest")):
+        message = await peer.receive_json(timeout=2)
+        assert message["type"] == "approved"
+        assert message["ice"]["iceTransportPolicy"] == "relay"
+        assert message["ice"]["iceServers"][0]["username"].endswith(role)
+    await ws.close()
+    await guest.close()

@@ -259,8 +259,10 @@ async def handle(app, room, role, message):
         await end(app, room)
     elif kind == "approve" and role == "host":
         store.approve(room)
-        for target in (room.host, room.guest):
-            await send(target, {"type": "approved"})
+        # Relay credentials outlive the room, so an unapproved guest never gets any.
+        for name in ("host", "guest"):
+            ice = app[CONFIG].ice(room, name)
+            await send(room.peer(name), {"type": "approved", "ice": ice})
     elif kind == "ready":
         if store.ready(room, role):
             await send(room.host, {"type": "negotiate"})
@@ -322,7 +324,6 @@ async def socket(request):
                 "type": "hello",
                 "role": role,
                 "development": request.app[CONFIG].development,
-                "ice": request.app[CONFIG].ice(room, role),
                 "leaseSeconds": 10,
                 "callSeconds": max(1, int(room.end_at - time.monotonic())),
             }
